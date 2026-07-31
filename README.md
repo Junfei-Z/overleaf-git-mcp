@@ -1,122 +1,163 @@
-# 📝 Overleaf Claude MCP
+# Overleaf Git MCP
 
-> ✨ Let Claude **read, write, and push** your Overleaf LaTeX projects — all from the chat, with minimum tokens.
+> A model-agnostic MCP server for token-efficient reading, editing, and synchronization of Overleaf LaTeX projects through Git.
 
 <p align="center">
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white" alt="Node.js"></a>
-  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-0A84FF?logo=anthropic&logoColor=white" alt="MCP Compatible"></a>
-  <a href="https://claude.ai/"><img src="https://img.shields.io/badge/Claude-Code%20%7C%20Desktop-D97706?logo=anthropic&logoColor=white" alt="Claude"></a>
-  <a href="https://www.overleaf.com/"><img src="https://img.shields.io/badge/Overleaf-Git%20Bridge-47A141?logo=overleaf&logoColor=white" alt="Overleaf"></a>
-  <a href="https://www.latex-project.org/"><img src="https://img.shields.io/badge/LaTeX-Project-008080?logo=latex&logoColor=white" alt="LaTeX"></a>
-  <a href="https://github.com/Junfei-Z/overleaf-claude-mcp/releases"><img src="https://img.shields.io/badge/version-1.1.0-blueviolet" alt="Version"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white" alt="Node.js >= 18"></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-0A84FF" alt="MCP compatible"></a>
+  <a href="https://developers.openai.com/codex/mcp"><img src="https://img.shields.io/badge/Codex-CLI%20%7C%20IDE-111111?logo=openai&logoColor=white" alt="Codex CLI and IDE"></a>
+  <a href="https://claude.ai/"><img src="https://img.shields.io/badge/Claude-Code%20%7C%20Desktop-D97706?logo=anthropic&logoColor=white" alt="Claude Code and Desktop"></a>
+  <a href="https://www.overleaf.com/"><img src="https://img.shields.io/badge/Overleaf-Git%20Bridge-47A141?logo=overleaf&logoColor=white" alt="Overleaf Git Bridge"></a>
+  <a href="https://github.com/Junfei-Z/overleaf-git-mcp/releases"><img src="https://img.shields.io/badge/version-1.1.0-blueviolet" alt="Version 1.1.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
-  <a href="https://github.com/Junfei-Z/overleaf-claude-mcp/stargazers"><img src="https://img.shields.io/github/stars/Junfei-Z/overleaf-claude-mcp?style=social" alt="GitHub stars"></a>
+  <a href="https://github.com/Junfei-Z/overleaf-git-mcp/stargazers"><img src="https://img.shields.io/github/stars/Junfei-Z/overleaf-git-mcp?style=social" alt="GitHub stars"></a>
 </p>
 
-An MCP (Model Context Protocol) server that connects **Claude Code / Claude Desktop** with your **Overleaf** projects — built for real LaTeX workflows where every token counts.
+**Overleaf Git MCP** connects Codex, Claude Code, Claude Desktop, and other MCP clients that support local STDIO servers to your Overleaf projects.
+
+It is designed for real research-writing workflows in which LaTeX projects are large, edits are usually local, and repeatedly transferring an entire file wastes context and tokens. The server provides targeted patching, sparse checkout, diff-based re-reading, section-aware access, and explicit Git push operations.
+
+## Key capabilities
+
+- Read project files and inspect LaTeX section structure.
+- Apply targeted edits without rewriting complete files.
+- Commit and push changes back to Overleaf through its Git bridge.
+- Skip figures and other binary assets during synchronization.
+- Return only changed content on repeated reads when smart diff mode is enabled.
+- Manage multiple Overleaf projects from one local MCP server.
+- Keep write operations local until an explicit `push_changes` call.
 
 ---
 
-## ⚡ Why This MCP?
+## Why use this MCP server?
 
-Large LaTeX files (a thesis `main.tex` is often **80–100 KB / ~35K tokens**) make naive MCP workflows expensive: every "rewrite this section" would normally force Claude to emit the full file again.
+A thesis or long paper can contain an `80–100 KB` `main.tex` file, which may correspond to roughly `35K` tokens. A naive agent workflow may repeatedly read or rewrite that entire file even when only one sentence changes.
 
-**v1.1.0 fixes that.** Three optimizations give you order-of-magnitude token savings on real editing sessions:
+The examples below illustrate the intended efficiency gains:
 
-| Scenario | Naive MCP | **This MCP (v1.1.0)** | Saving |
-|:---------|:---------:|:---------------------:|:------:|
-| Read a 35K-token file twice | 70K tokens | **~35K + diff** | 🟢 ~50% |
-| Replace a 50-word sentence | 35K tokens | **~100 tokens** (`patch_file`) | 🟢 >99% |
-| Clone a repo with many figures | Minutes, hundreds of MB | **Seconds, text files only** | 🟢 Fast |
-| Edit same file across a chat | Full file per turn | **Only the diff** | 🟢 Steady |
+| Scenario | Naive workflow | Overleaf Git MCP | Expected effect |
+|:--|:--:|:--:|:--:|
+| Read a 35K-token file twice | 70K tokens | First read + subsequent diff | About 50% less repeated content |
+| Replace a 50-word sentence | Rewrite the full file | About 100–200 tokens with `patch_file` | More than 99% less generated text |
+| Clone a figure-heavy project | Download all assets | Download supported text files only | Lower bandwidth and faster setup |
+| Revisit the same file in one session | Return the full file each time | Return only detected changes | Stable context usage |
 
----
-
-## 🎯 What's New in v1.1.0
-
-### 🚀 Performance Optimizations
-
-- 🗜️ **Sparse checkout** — Only syncs text files (`.tex`, `.bib`, `.bst`, `.cls`, `.sty`, `.bbl`, `.cfg`). Images and PDFs are skipped, so clone and pull stay fast even on figure-heavy projects.
-- 🔀 **Read/write separation** — Read operations pull the latest from Overleaf; write operations skip the pull and work locally. Push always pulls first to prevent conflicts.
-- 🧠 **Smart diff mode** — `read_file` returns only the changes on subsequent reads instead of the full file. Your long chat session stops paying for the same content over and over.
-- ✂️ **`patch_file` tool** — Replace specific text in a file without transferring the full content. The token cost scales with the **edit size**, not the file size.
-
-### 🆚 vs [`mjyoo2/OverleafMCP`](https://github.com/mjyoo2/OverleafMCP)
-
-The upstream [OverleafMCP](https://github.com/mjyoo2/OverleafMCP) is **read-only**. This fork adds **full write support** and the **performance optimizations** above:
-
-| Capability | `mjyoo2/OverleafMCP` | **This Project** |
-|:-----------|:--------------------:|:----------------:|
-| 📖 Read files from Overleaf | ✅ | ✅ |
-| 🧩 Parse LaTeX sections | ✅ | ✅ |
-| 📂 List projects and files | ✅ | ✅ |
-| 📊 Project status summary | ✅ | ✅ |
-| 📝 **Write / edit files** | ❌ | ✅ |
-| 🚢 **Commit and push to Overleaf** | ❌ | ✅ |
-| ✂️ **Patch files (token-efficient edits)** | ❌ | ✅ |
-| 🗜️ **Sparse checkout (skip images/PDFs)** | ❌ | ✅ |
-| 🧠 **Smart diff (return only changes)** | ❌ | ✅ |
+These figures are illustrative and depend on the project structure, client behavior, and requested edit.
 
 ---
 
-## 🛠️ All Available Tools
+## What is new in v1.1.0?
 
-| Tool | What it does |
-|:-----|:-------------|
-| 📂 `list_projects` | List all configured Overleaf projects |
-| 📄 `list_files` | List text files in a project (images / PDFs skipped by design) |
-| 📖 `read_file` | Read a file. Smart mode returns only the diff on subsequent reads; pass `mode="full"` for full content |
-| 🧩 `get_sections` | Extract all section / subsection headings from a LaTeX file — no need to read the body |
-| 🔍 `get_section_content` | Get the body of one specific section by title |
-| 📝 `write_file` | Write a full file (does not auto-pull; use `read_file` first if you need the latest) |
-| ✂️ `patch_file` | **⭐ v1.1.0** Replace specific text without transferring the whole file |
-| 🚢 `push_changes` | Commit and push to Overleaf. Always pulls first to avoid conflicts |
-| 📊 `status_summary` | Project overview including local changes (`git diff --stat`) |
+### Sparse checkout
+
+Only supported text files are synchronized:
+
+- `.tex`
+- `.bib`
+- `.bst`
+- `.cls`
+- `.sty`
+- `.bbl`
+- `.cfg`
+
+Images, PDFs, and other binary assets are skipped. This keeps clone and pull operations lightweight for projects with many figures.
+
+### Read/write separation
+
+- Read operations pull the latest state from Overleaf.
+- Write operations modify the local working copy without automatically pulling.
+- `push_changes` pulls before committing and pushing, reducing the risk of overwriting remote work.
+
+### Smart diff mode
+
+After the first `read_file` call, subsequent reads can return only detected changes instead of the full file. Use `mode="full"` when complete content is required.
+
+### Targeted patching
+
+`patch_file` replaces specific text without transferring or regenerating an entire file. Its cost scales with the size of the edit rather than the size of the document.
 
 ---
 
-## 📋 Prerequisites
+## Comparison with the upstream project
 
-- 🟢 **Node.js** ≥ 18
-- 🔧 **Git** installed on your system
-- 📘 An **Overleaf** account with Git integration enabled
+This project began as a fork of [`mjyoo2/OverleafMCP`](https://github.com/mjyoo2/OverleafMCP). The upstream project provides read-oriented Overleaf access; Overleaf Git MCP adds write, push, and token-efficiency features.
+
+| Capability | `mjyoo2/OverleafMCP` | Overleaf Git MCP |
+|:--|:--:|:--:|
+| Read files from Overleaf | Yes | Yes |
+| Parse LaTeX sections | Yes | Yes |
+| List projects and files | Yes | Yes |
+| Show a project status summary | Yes | Yes |
+| Write or edit files | No | Yes |
+| Commit and push to Overleaf | No | Yes |
+| Patch specific text | No | Yes |
+| Sparse checkout | No | Yes |
+| Smart diff on repeated reads | No | Yes |
 
 ---
 
-## 🚀 Setup
+## Available MCP tools
 
-### 1. Clone this repo
+| Tool | Description |
+|:--|:--|
+| `list_projects` | List all configured Overleaf projects. |
+| `list_files` | List synchronized text files in a project. Images and PDFs are omitted by design. |
+| `read_file` | Read a file. Smart mode can return only changes on later reads; pass `mode="full"` for complete content. |
+| `get_sections` | Extract section and subsection headings without reading the entire document body. |
+| `get_section_content` | Return the body of a named section. |
+| `write_file` | Write a complete local file. It does not automatically pull first. |
+| `patch_file` | Replace targeted text without transferring the full file. |
+| `push_changes` | Pull, commit, and push local changes to Overleaf. |
+| `status_summary` | Show project status and local changes, including `git diff --stat`. |
+
+---
+
+## Requirements
+
+- Node.js 18 or later
+- Git
+- An Overleaf account with Git integration enabled
+- A local MCP client that supports STDIO servers
+
+---
+
+## Installation
+
+### 1. Clone the repository
 
 ```bash
-git clone https://github.com/Junfei-Z/overleaf-claude-mcp.git
-cd overleaf-claude-mcp
+git clone https://github.com/Junfei-Z/overleaf-git-mcp.git
+cd overleaf-git-mcp
 npm install
 ```
 
-### 2. Get your Overleaf credentials
+### 2. Obtain your Overleaf credentials
 
-You need two things:
+You need an Overleaf project ID and Git token.
 
-#### 🆔 Project ID
+#### Project ID
 
-Open your project in Overleaf and look at the URL:
+Open the project in Overleaf and inspect its URL:
 
-```
+```text
 https://www.overleaf.com/project/64a1b2c3d4e5f6a7b8c9d0e1
                                   ^^^^^^^^^^^^^^^^^^^^^^^^
-                                     This is your Project ID
+                                  project ID
 ```
 
-#### 🔑 Git Token
+#### Git token
 
-1. Go to [Overleaf Account Settings](https://www.overleaf.com/user/settings)
-2. Scroll to the **Git Integration** section
-3. Click **Create token**
-4. Copy the token (it starts with `olp_...`)
+1. Open [Overleaf Account Settings](https://www.overleaf.com/user/settings).
+2. Find **Git Integration**.
+3. Select **Create token**.
+4. Copy the token beginning with `olp_`.
 
-> ⚠️ **Keep your Git Token private.** Never commit it to version control.
+> [!CAUTION]
+> Treat the Git token as a password. Do not commit it, paste it into issues, or include it in screenshots and logs.
 
-### 3. Configure your project(s)
+### 3. Configure one or more projects
+
+Create a local configuration file:
 
 ```bash
 cp projects.example.json projects.json
@@ -136,7 +177,7 @@ Edit `projects.json`:
 }
 ```
 
-You can add **multiple projects**:
+Multiple projects are supported:
 
 ```json
 {
@@ -155,221 +196,350 @@ You can add **multiple projects**:
 }
 ```
 
-### 4. Connect to Claude
+`projects.json` is excluded through `.gitignore` and should remain local.
 
-#### Option A — Claude Code (CLI / IDE extension)
+---
 
-Create or edit `.mcp.json` in your project directory (or `~/.claude/.mcp.json` for global access):
+## Connect an MCP client
+
+The server is launched as a local STDIO process with:
+
+```text
+Command: node
+Arguments: /absolute/path/to/overleaf-git-mcp/overleaf-mcp-server.js
+```
+
+Use an absolute path in client configuration.
+
+### Option A: Codex CLI or IDE extension
+
+Add the server from the terminal:
+
+```bash
+codex mcp add overleaf -- node /absolute/path/to/overleaf-git-mcp/overleaf-mcp-server.js
+```
+
+Verify the configuration:
+
+```bash
+codex mcp list
+```
+
+The Codex CLI and IDE extension share MCP configuration. Restart the IDE extension if it was already running when the server was added.
+
+You can also configure the server manually in `~/.codex/config.toml` or a project-level `.codex/config.toml`:
+
+```toml
+[mcp_servers.overleaf]
+command = "node"
+args = ["/absolute/path/to/overleaf-git-mcp/overleaf-mcp-server.js"]
+```
+
+In an active Codex session, use `/mcp` to inspect available MCP servers and tools.
+
+### Option B: Claude Code
+
+Create or edit `.mcp.json` in the directory from which Claude Code is launched:
 
 ```json
 {
   "mcpServers": {
     "overleaf": {
       "command": "node",
-      "args": ["/absolute/path/to/overleaf-claude-mcp/overleaf-mcp-server.js"]
+      "args": [
+        "/absolute/path/to/overleaf-git-mcp/overleaf-mcp-server.js"
+      ]
     }
   }
 }
 ```
 
-Then **restart Claude Code**.
+Restart Claude Code after changing the configuration.
 
-> 💡 Claude Code only loads `.mcp.json` from the directory where you launch it. Either `cd` into that directory first, or place it at `~/.claude/.mcp.json` for global access:
-> ```bash
-> cd /path/to/your/project   # where .mcp.json lives
-> claude                     # start Claude Code here
-> ```
+### Option C: Claude Desktop
 
-#### Option B — Claude Desktop
+Edit the Claude Desktop configuration file:
 
-Edit your Claude Desktop config file:
-
-- 🍎 **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-- 🪟 **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 ```json
 {
   "mcpServers": {
     "overleaf": {
       "command": "node",
-      "args": ["/absolute/path/to/overleaf-claude-mcp/overleaf-mcp-server.js"]
+      "args": [
+        "/absolute/path/to/overleaf-git-mcp/overleaf-mcp-server.js"
+      ]
     }
   }
 }
 ```
 
-Then **restart Claude Desktop**.
+Restart Claude Desktop after saving the file.
+
+### Option D: Other MCP clients
+
+Configure a local STDIO server using `node` as the command and the absolute path to `overleaf-mcp-server.js` as its argument. Registration steps differ by client.
 
 ---
 
-## 💬 Usage Examples
+## Usage examples
 
-### 📖 Reading
+### Read and inspect
 
-> "List all files in my Overleaf project"
-
-> "Read `main.tex` from my Overleaf project"
-
-> "Show me all the sections in my paper"
-
-> "Get the content of the Introduction section"
-
-### ✏️ Writing
-
-> "Add a new paragraph to the Related Work section"
-
-> "Fix the typo in line 42 of `main.tex`"
-
-> "Rewrite the abstract to be more concise"
-
-> "Push the changes to Overleaf with commit message 'Update abstract'"
-
-### ✂️ Token-efficient editing (v1.1.0 sweet spot)
-
-> "Patch `main.tex`: replace 'old title' with 'new title'"
-
-`patch_file` only transfers the specific text being changed, not the entire file. For a one-paragraph edit on a 35K-token thesis, that's the difference between **~35K tokens and ~200 tokens**.
-
-### 🔁 Typical Workflow
-
+```text
+List all configured Overleaf projects.
 ```
-You:    "Read main.tex from my Overleaf project"
-Claude: [reads via MCP — first read returns full content]
 
-You:    "Rewrite the introduction to emphasize our main contribution"
-Claude: [uses patch_file to replace just the introduction text]
+```text
+List the files in my default Overleaf project.
+```
 
-You:    "Read main.tex again"
-Claude: [smart mode: returns only the diff since last read]
+```text
+Read main.tex in full.
+```
 
-You:    "Push to Overleaf"
-Claude: [pulls latest, commits, and pushes — changes appear in Overleaf]
+```text
+Show the section structure of main.tex.
+```
+
+```text
+Return only the content of the Introduction section.
+```
+
+### Edit
+
+```text
+Replace "old title" with "new title" in main.tex using patch_file.
+```
+
+```text
+Add one paragraph to the Related Work section without rewriting unrelated content.
+```
+
+```text
+Create a new references fragment in sections/references.tex.
+```
+
+### Review and push
+
+```text
+Show the local diff summary before pushing.
+```
+
+```text
+Push the changes to Overleaf with commit message "Revise introduction".
 ```
 
 ---
 
-## 🧭 Pairing with Direct `git` (Optional, for Power Users)
+## Recommended workflow
 
-For very large files or team projects, you can pair this MCP with a **direct git clone** of the same Overleaf project. Both use the same Git bridge, so they stay consistent.
+```text
+User:  Read main.tex from the default Overleaf project.
+Agent: Retrieves the latest file through read_file.
 
-**When to use each tool:**
+User:  Rewrite one paragraph in the introduction.
+Agent: Uses patch_file to change only the requested passage.
 
-| Task | Best Tool |
-|:-----|:----------|
-| Discover projects, list files, get section structure | 🧩 **MCP** (`list_projects`, `list_files`, `get_sections`) |
-| Small edits (one-paragraph or less) | ✂️ **MCP** `patch_file` |
-| Short new files (bib entries, short fragments) | 📝 **MCP** `write_file` |
-| Large rewrites (many sections of a long `main.tex`) | 🧰 **Direct git** — `git pull` → `Edit` locally → `git commit && git push` |
-| Merging edits from web collaborators | 🔄 **Either** — both workflows resolve via git |
+User:  Show what changed.
+Agent: Uses read_file smart mode or status_summary to return the diff.
 
-This way MCP handles the fast-path (discover + targeted edits), and direct git handles the heavy lifting, with no duplicated state.
+User:  Push the approved changes to Overleaf.
+Agent: Pulls the latest remote state, commits, and pushes through push_changes.
+```
 
-### 📋 Drop-in `CLAUDE.md` Template
+The recommended safety boundary is explicit: inspect and edit locally first, review the diff, and push only after approval.
 
-Claude Code automatically loads `CLAUDE.md` from your project root. Paste the template below to lock in the hybrid workflow. Replace the two placeholders with your own values (**never commit the filled-in file** — add `CLAUDE.md` to `.gitignore` if your token lives inside it).
+---
+
+## MCP and direct Git hybrid workflow
+
+For very large rewrites or complex merge resolution, use a direct Git clone alongside the MCP server. Both workflows communicate with the same Overleaf Git bridge.
+
+| Task | Recommended method |
+|:--|:--|
+| Discover projects and files | MCP: `list_projects`, `list_files` |
+| Inspect document structure | MCP: `get_sections`, `get_section_content` |
+| Small targeted edits | MCP: `patch_file` |
+| Create short text files | MCP: `write_file` |
+| Rewrite several large sections | Direct Git and a local editor |
+| Resolve non-trivial conflicts | Direct Git |
+| Review pending changes | MCP: `status_summary` or direct `git diff` |
+| Commit and push approved edits | MCP: `push_changes` or direct Git |
+
+### Agent instructions template
+
+Codex users can save the following as `AGENTS.md`. Claude Code users can place the same workflow rules in `CLAUDE.md`.
 
 ```markdown
-# Overleaf Workflow: MCP + Git Hybrid
+# Overleaf Editing Workflow
 
-This project's Overleaf (project id `<YOUR_PROJECT_ID>`) is synced via Git Bridge.
-Use **MCP** for discovery and small edits; use **local git** for large-file edits.
+This project is synchronized with Overleaf through its Git bridge.
+Use Overleaf Git MCP for discovery and targeted edits. Use direct Git for large
+rewrites or manual conflict resolution.
 
-Local clone: `/tmp/<project-name>-git` (clone once with the URL below).
+## Use MCP for
 
-Clone URL (do not commit this file if the token is filled in):
-https://git:<YOUR_GIT_TOKEN>@git.overleaf.com/<YOUR_PROJECT_ID>
+- Listing projects and files
+- Inspecting LaTeX sections
+- Reading short files or specific sections
+- Applying small, exact replacements with patch_file
+- Reviewing status before a push
 
-## Use MCP for (lightweight, cheap)
-- `list_projects`, `list_files`, `get_sections`, `status_summary`
-- `read_file` on short files
-- `patch_file` for one-paragraph edits
-- `write_file` only when the target file is < 5 KB
+## Use direct Git for
 
-## Use local git for (large files, token-efficient)
-- Edits to `main.tex` or any `.tex` > 5 KB
-- Workflow:
-  ```
-  cd /tmp/<project-name>-git && git pull --rebase
-  # Edit the file locally with the Edit tool
-  git add -A && git commit -m "<specific message>" && git push
-  ```
+- Multi-section rewrites
+- Files that are too large to load safely into context
+- Complex merges or conflicts
+- Operations involving figures or binary assets
 
-## Standard per-edit flow
-1. `git pull --rebase` first (to merge any web edits)
-2. Locate the change with Grep / get_sections — do NOT Read the whole file
-3. Edit with str_replace (patch_file for MCP, Edit for git)
-4. Commit with a specific message, then push
+## Editing rules
 
-## Don't
-- ❌ Use `write_file` to rewrite `main.tex`
-- ❌ Read the whole `main.tex` (> 20 KB) into context
-- ❌ `git push --force` on conflict — stop and ask instead
-- ❌ Reflow unrelated paragraphs for cosmetic reasons
+1. Synchronize before editing.
+2. Locate the smallest relevant section or text range.
+3. Change only content required by the task.
+4. Review the diff before committing.
+5. Use a specific commit message.
+6. Never force-push to resolve a conflict.
+7. Never expose an Overleaf Git token in prompts, logs, or committed files.
 
-## Token self-check
-If a single operation will read or write > 10 KB, announce the range first and
-wait for confirmation.
+## Token and scope checks
+
+- Prefer get_sections or get_section_content over reading a full long document.
+- Prefer patch_file over write_file for small edits.
+- Do not reformat unrelated paragraphs.
+- Ask before reading or replacing an unexpectedly large text range.
 ```
 
-> 🔐 **Security reminder:** the template contains placeholders `<YOUR_PROJECT_ID>` and `<YOUR_GIT_TOKEN>`. Put your real values locally, then **do not commit `CLAUDE.md` if it contains the token**. Add `CLAUDE.md` to `.gitignore`, or keep the token only in `projects.json` and reference it from `CLAUDE.md` by name.
+> [!IMPORTANT]
+> Do not store an Overleaf token in `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, or any committed file. Keep credentials only in the ignored local `projects.json` file or an appropriate credential manager.
 
 ---
 
-## 🔧 How Sparse Checkout Works
+## Sparse checkout behavior
 
-To minimize sync time and bandwidth, the MCP server uses **git sparse checkout** to only download text files from your Overleaf project:
+The server intentionally synchronizes supported LaTeX-related text files and skips binary assets.
 
-- ✅ **Synced:** `.tex`, `.bib`, `.bst`, `.cls`, `.sty`, `.bbl`, `.cfg`
-- ❌ **Skipped:** `.png`, `.jpg`, `.pdf`, `.eps`, and all other binaries
+### Synchronized
 
-This means:
+- `.tex`
+- `.bib`
+- `.bst`
+- `.cls`
+- `.sty`
+- `.bbl`
+- `.cfg`
 
-- 🏎️ Clone and pull are much faster, especially for projects with many figures
-- 🖼️ You can still reference images in your LaTeX code (they exist on Overleaf) — they just aren't downloaded locally
-- 🎨 To add or modify images, use the Overleaf web editor directly
+### Not synchronized
 
----
+- `.png`
+- `.jpg` and `.jpeg`
+- `.pdf`
+- `.eps`
+- Other unsupported or binary files
 
-## 🤝 Multi-Project Usage
-
-When using multiple projects, specify which one:
-
-> "Read `main.tex` from project `paper2`"
-
-> "List files in my PhD Thesis project"
-
-The `projectName` parameter matches the key in your `projects.json` (e.g. `"default"`, `"paper2"`).
-
----
-
-## 🔐 Security
-
-- 🚫 `projects.json` is in `.gitignore` and will **never** be committed
-- 🔒 Git tokens are only used locally to talk to Overleaf's Git bridge
-- 🔄 You can rotate your token anytime in [Overleaf Account Settings](https://www.overleaf.com/user/settings)
+You can continue referencing existing figures from LaTeX because they remain in the Overleaf project. Add or modify binary assets through the Overleaf web editor or a full direct Git clone.
 
 ---
 
-## ❓ Troubleshooting
+## Multi-project usage
 
-| Problem | Solution |
-|:--------|:---------|
-| MCP server not showing up | Restart Claude Code / Claude Desktop after editing config |
-| `Error loading projects.json` | Run `cp projects.example.json projects.json` and fill in your credentials |
-| Git clone fails | Double-check your project ID and git token |
-| Push fails | Make sure your git token has write access; check if someone else is editing the same file on Overleaf |
-| File not found after sparse checkout | Only text files are synced. Images and PDFs are skipped by design |
-| Token usage still feels high | Use `patch_file` instead of `write_file` for small edits; let smart-diff `read_file` handle re-reads |
+Specify the project key defined in `projects.json`:
 
----
+```text
+Read main.tex from project paper2.
+```
 
-## 🌟 Credits
+```text
+List files in my PhD Thesis project.
+```
 
-- Original read-only MCP server: [`mjyoo2/OverleafMCP`](https://github.com/mjyoo2/OverleafMCP)
-- Write/push functionality and performance optimizations by [Junfei-Z](https://github.com/Junfei-Z) with Claude Code
+The `projectName` parameter corresponds to keys such as `default` and `paper2`, not necessarily the human-readable `name` field.
 
 ---
 
-## 📄 License
+## Security model
 
-MIT — see [LICENSE](LICENSE).
+- The MCP server runs locally as a STDIO process; this repository does not provide a hosted proxy service.
+- Overleaf project IDs and Git tokens remain in the local `projects.json` file.
+- `projects.json` is excluded through `.gitignore`.
+- The Git token is used to authenticate with Overleaf's Git bridge.
+- Local edits are not sent to Overleaf until `push_changes` or a direct `git push` is executed.
+- `push_changes` pulls before pushing to reduce accidental overwrites.
+- Force-push behavior is not part of the recommended workflow.
+- If a token is exposed, revoke it immediately in Overleaf Account Settings and create a replacement.
+
+The MCP client and model may receive document content when tools return it. Review the privacy and data-handling settings of the client you use.
+
+---
+
+## Current limitations
+
+- Only the configured text-file extensions are synchronized through sparse checkout.
+- Binary assets cannot be uploaded or edited through the current MCP tools.
+- Git integration must already be enabled for the Overleaf account and project.
+- Complex merge conflicts may require manual resolution in a direct Git clone.
+- `write_file` does not automatically pull first; use a fresh read or pull-aware workflow before replacing a complete file.
+
+---
+
+## Troubleshooting
+
+| Problem | Resolution |
+|:--|:--|
+| MCP server does not appear | Confirm the absolute script path, then restart the client or IDE extension. |
+| `Error loading projects.json` | Run `cp projects.example.json projects.json` and complete the required fields. |
+| Git clone fails | Verify the project ID, Git token, account access, and Overleaf Git integration. |
+| Push fails | Check token write access and whether remote changes introduced a conflict. |
+| A figure or PDF is missing locally | Sparse checkout intentionally skips binary assets. |
+| Repeated reads still consume too much context | Use `get_sections`, `get_section_content`, `patch_file`, and smart diff mode. |
+| Codex cannot see the server | Run `codex mcp list`, check the command and path, and inspect `/mcp` in the active session. |
+| A token appeared in a log or issue | Remove the content, revoke the token, and generate a replacement immediately. |
+
+When reporting a bug, include the operating system, Node.js version, MCP client, reproduction steps, and redacted logs. Never include a live Git token.
+
+---
+
+## Repository rename
+
+This project was previously named `overleaf-claude-mcp`. The new name reflects that the server is compatible with multiple MCP clients rather than one model provider.
+
+Update an existing local clone with:
+
+```bash
+git remote set-url origin https://github.com/Junfei-Z/overleaf-git-mcp.git
+git remote -v
+```
+
+Also update paths in `.mcp.json`, `claude_desktop_config.json`, `.codex/config.toml`, scripts, badges, and documentation.
+
+---
+
+## Contributing
+
+Focused issues and pull requests are welcome, particularly for:
+
+- MCP client compatibility
+- Git conflict handling
+- Tests and continuous integration
+- Security hardening
+- Additional safe LaTeX editing tools
+- Documentation and reproducible examples
+
+Before opening an issue, remove credentials and minimize any private LaTeX content included in logs or examples.
+
+---
+
+## Credits
+
+- Original read-oriented MCP server: [`mjyoo2/OverleafMCP`](https://github.com/mjyoo2/OverleafMCP)
+- Write/push functionality and performance optimizations: [Junfei-Z](https://github.com/Junfei-Z)
+
+---
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
+
