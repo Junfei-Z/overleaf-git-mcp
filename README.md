@@ -3,12 +3,12 @@
 > A model-agnostic MCP server for token-efficient reading, editing, and synchronization of Overleaf LaTeX projects through Git.
 
 <p align="center">
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white" alt="Node.js >= 18"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js&logoColor=white" alt="Node.js >= 20"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-0A84FF" alt="MCP compatible"></a>
   <a href="https://developers.openai.com/codex/mcp"><img src="https://img.shields.io/badge/Codex-CLI%20%7C%20IDE-111111?logo=openai&logoColor=white" alt="Codex CLI and IDE"></a>
   <a href="https://claude.ai/"><img src="https://img.shields.io/badge/Claude-Code%20%7C%20Desktop-D97706?logo=anthropic&logoColor=white" alt="Claude Code and Desktop"></a>
   <a href="https://www.overleaf.com/"><img src="https://img.shields.io/badge/Overleaf-Git%20Bridge-47A141?logo=overleaf&logoColor=white" alt="Overleaf Git Bridge"></a>
-  <a href="https://github.com/Junfei-Z/overleaf-git-mcp/releases"><img src="https://img.shields.io/badge/version-1.1.0-blueviolet" alt="Version 1.1.0"></a>
+  <a href="https://github.com/Junfei-Z/overleaf-git-mcp/releases"><img src="https://img.shields.io/badge/version-1.2.0-blueviolet" alt="Version 1.2.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   <a href="https://github.com/Junfei-Z/overleaf-git-mcp/stargazers"><img src="https://img.shields.io/github/stars/Junfei-Z/overleaf-git-mcp?style=social" alt="GitHub stars"></a>
 </p>
@@ -46,7 +46,28 @@ These figures are illustrative and depend on the project structure, client behav
 
 ---
 
-## What is new in v1.1.0?
+## What is new in v1.2.0?
+
+v1.2.0 establishes a production-quality maintainer and security baseline while
+preserving the existing MCP tool surface:
+
+- Git commands run without a shell, preventing commit messages and paths from
+  being interpreted as commands.
+- Overleaf tokens are supplied only through the Git credential prompt
+  environment and are redacted from errors.
+- Read and write paths are constrained to the project worktree, including
+  protection against symlink escapes.
+- Project clients persist across tool calls so smart repeated reads retain
+  their state.
+- `push_changes` refuses to commit when Overleaf changed after a local edit,
+  preserving the local work for explicit reconciliation.
+- Offline regression tests, multi-version CI, release validation, and public
+  security/contribution policies support ongoing maintenance.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history and
+[ROADMAP.md](ROADMAP.md) for the collaboration-intelligence direction.
+
+## Features introduced in v1.1.0
 
 ### Sparse checkout
 
@@ -66,7 +87,8 @@ Images, PDFs, and other binary assets are skipped. This keeps clone and pull ope
 
 - Read operations pull the latest state from Overleaf.
 - Write operations modify the local working copy without automatically pulling.
-- `push_changes` pulls before committing and pushing, reducing the risk of overwriting remote work.
+- `push_changes` checks the remote before committing and refuses the push when
+  newer remote work must be reconciled.
 
 ### Smart diff mode
 
@@ -107,14 +129,14 @@ This project began as a fork of [`mjyoo2/OverleafMCP`](https://github.com/mjyoo2
 | `get_section_content` | Return the body of a named section. |
 | `write_file` | Write a complete local file. It does not automatically pull first. |
 | `patch_file` | Replace targeted text without transferring the full file. |
-| `push_changes` | Pull, commit, and push local changes to Overleaf. |
+| `push_changes` | Check for newer remote work, then commit and push local changes to Overleaf. |
 | `status_summary` | Show project status and local changes, including `git diff --stat`. |
 
 ---
 
 ## Requirements
 
-- Node.js 18 or later
+- Node.js 20 or later
 - Git
 - An Overleaf account with Git integration enabled
 - A local MCP client that supports STDIO servers
@@ -467,7 +489,13 @@ The `projectName` parameter corresponds to keys such as `default` and `paper2`, 
 - `projects.json` is excluded through `.gitignore`.
 - The Git token is used to authenticate with Overleaf's Git bridge.
 - Local edits are not sent to Overleaf until `push_changes` or a direct `git push` is executed.
-- `push_changes` pulls before pushing to reduce accidental overwrites.
+- `push_changes` fetches first and refuses to commit when newer remote changes
+  coexist with local edits.
+- Git is invoked without a shell, and credentials are not embedded in remote
+  URLs or command arguments.
+- File operations reject paths and symlinks that escape the project worktree.
+
+For vulnerability reporting and supported versions, see [SECURITY.md](SECURITY.md).
 - Force-push behavior is not part of the recommended workflow.
 - If a token is exposed, revoke it immediately in Overleaf Account Settings and create a replacement.
 
@@ -519,6 +547,9 @@ Also update paths in `.mcp.json`, `claude_desktop_config.json`, `.codex/config.t
 
 ## Contributing
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, pull-request rules, and
+the security expectations for fixtures and Git operations.
+
 Focused issues and pull requests are welcome, particularly for:
 
 - MCP client compatibility
@@ -542,4 +573,3 @@ Before opening an issue, remove credentials and minimize any private LaTeX conte
 ## License
 
 MIT License. See [LICENSE](LICENSE).
-
