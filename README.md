@@ -15,7 +15,7 @@
 
 **Overleaf Git MCP** connects Codex, Claude Code, Claude Desktop, and other MCP clients that support local STDIO servers to your Overleaf projects.
 
-It is designed for real research-writing workflows in which LaTeX projects are large, edits are usually local, and repeatedly transferring an entire file wastes context and tokens. The server provides targeted patching, sparse checkout, diff-based re-reading, section-aware access, and explicit Git push operations.
+It is built for real research-writing workflows, where LaTeX projects are large, most edits touch only a small part of a file, and repeatedly transferring entire files wastes context and tokens. The server provides targeted patching, sparse checkout, diff-based re-reading, section-aware access, and explicit Git push operations.
 
 ## Key capabilities
 
@@ -31,9 +31,9 @@ It is designed for real research-writing workflows in which LaTeX projects are l
 
 ## Why use this MCP server?
 
-A thesis or long paper can contain an `80–100 KB` `main.tex` file, which may correspond to roughly `35K` tokens. A naive agent workflow may repeatedly read or rewrite that entire file even when only one sentence changes.
+A thesis or long paper can easily have an `80–100 KB` `main.tex` file — roughly `35K` tokens. A naive agent workflow re-reads or rewrites that entire file even when only one sentence changes.
 
-The examples below illustrate the intended efficiency gains:
+The examples below show the kind of efficiency gains this design targets:
 
 | Scenario | Naive workflow | Overleaf Git MCP | Expected effect |
 |:--|:--:|:--:|:--:|
@@ -42,7 +42,7 @@ The examples below illustrate the intended efficiency gains:
 | Clone a figure-heavy project | Download all assets | Download supported text files only | Lower bandwidth and faster setup |
 | Revisit the same file in one session | Return the full file each time | Return only detected changes | Stable context usage |
 
-These figures are illustrative and depend on the project structure, client behavior, and requested edit.
+Actual savings depend on the project structure, client behavior, and the edit being requested.
 
 ---
 
@@ -74,7 +74,7 @@ After the first `read_file` call, subsequent reads can return only detected chan
 
 ### Targeted patching
 
-`patch_file` replaces specific text without transferring or regenerating an entire file. Its cost scales with the size of the edit rather than the size of the document.
+`patch_file` replaces specific text without transferring or regenerating an entire file, so its cost scales with the size of the edit rather than the size of the document.
 
 ---
 
@@ -350,13 +350,13 @@ User:  Push the approved changes to Overleaf.
 Agent: Pulls the latest remote state, commits, and pushes through push_changes.
 ```
 
-The recommended safety boundary is explicit: inspect and edit locally first, review the diff, and push only after approval.
+The safety boundary is deliberate: inspect and edit locally first, review the diff, and push only once the changes are approved.
 
 ---
 
 ## MCP and direct Git hybrid workflow
 
-For very large rewrites or complex merge resolution, use a direct Git clone alongside the MCP server. Both workflows communicate with the same Overleaf Git bridge.
+For very large rewrites or complex merge resolution, a direct Git clone works well alongside the MCP server — both talk to the same Overleaf Git bridge.
 
 | Task | Recommended method |
 |:--|:--|
@@ -504,7 +504,7 @@ When reporting a bug, include the operating system, Node.js version, MCP client,
 
 ## Repository rename
 
-This project was previously named `overleaf-claude-mcp`. The new name reflects that the server is compatible with multiple MCP clients rather than one model provider.
+This project was previously named `overleaf-claude-mcp`. The new name reflects that the server works with any MCP client, not just one model provider.
 
 Update an existing local clone with:
 
