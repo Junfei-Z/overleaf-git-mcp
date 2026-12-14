@@ -6,10 +6,9 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { spawn } from 'child_process';
 import { readFile, writeFile as fsWriteFile, unlink, stat } from 'fs/promises';
 import { promisify } from 'util';
-import { exec as execCallback, execFile as execFileCallback } from 'child_process';
+import { execFile as execFileCallback } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
@@ -18,20 +17,11 @@ import crypto from 'crypto';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const execRaw = promisify(execCallback);
+// Git is always run directly with an argument list, never through a shell.
+// That is what makes the server work the same on macOS, Linux and Windows
+// (no `test -d`, no `cd dir && ...`), and it means file names and commit
+// messages can never be misread as shell syntax.
 const execFile = promisify(execFileCallback);
-
-// The git helpers below use POSIX shell syntax (`test -d`, `cd dir && ...`).
-// On Windows the default shell is cmd.exe, where `test` does not exist and
-// `cd` cannot switch drives, so run them through Git Bash instead.
-// Override with OVERLEAF_MCP_SHELL if Git is installed elsewhere.
-const WINDOWS_SHELL =
-  process.env.OVERLEAF_MCP_SHELL || 'C:\\Program Files\\Git\\bin\\bash.exe';
-const exec = (command, options = {}) =>
-  execRaw(
-    command,
-    process.platform === 'win32' ? { shell: WINDOWS_SHELL, ...options } : options
-  );
 
 // Load projects configuration. It is re-read on every tool call, so edits to
 // projects.json (e.g. adding a project) take effect without a restart.
@@ -83,9 +73,9 @@ class OverleafGitClient {
 
   // Configure sparse checkout to only pull text files
   async _setupSparseCheckout() {
-    const patterns = this._textPatterns.join('\n');
-    await exec(`cd "${this.repoPath}" && git sparse-checkout init --cone`);
-    await exec(`cd "${this.repoPath}" && git sparse-checkout set --no-cone ${this._textPatterns.join(' ')}`);
+    await this._git(['sparse-checkout', 'init', '--cone']);
+    // Passed as arguments rather than through a shell, so the globs reach git intact
+    await this._git(['sparse-checkout', 'set', '--no-cone', ...this._textPatterns]);
   }
 
   // Run git inside the local clone, without a shell (no quoting pitfalls)
@@ -118,11 +108,17 @@ class OverleafGitClient {
   // core.autocrlf=false keeps the working copy byte-identical to Overleaf (LF),
   // so multi-line patch_file matches also work on Windows.
   async _clone() {
-    await exec(
-      `git clone --no-checkout -c core.autocrlf=false https://git:${this.gitToken}@git.overleaf.com/${this.projectId} "${this.repoPath}"`
-    );
+    // The clone target does not exist yet, so this one runs outside of it
+    await execFile('git', [
+      'clone',
+      '--no-checkout',
+      '-c',
+      'core.autocrlf=false',
+      `https://git:${this.gitToken}@git.overleaf.com/${this.projectId}`,
+      this.repoPath,
+    ]);
     await this._setupSparseCheckout();
-    await exec(`cd "${this.repoPath}" && git checkout`);
+    await this._git(['checkout']);
   }
 
   // Content of `rel` at `rev` as it would appear in the working copy, or null
@@ -295,9 +291,7 @@ class OverleafGitClient {
     await this.cloneOrPull();
     // If no extension specified, list all text files that were checked out
     const extFilter = extension || '.tex';
-    const { stdout } = await exec(
-      `cd "${this.repoPath}" && git ls-files -- "*${extFilter}"`
-    );
+    const stdout = await this._git(['ls-files', '--', `*${extFilter}`]);
     return stdout
       .split('\n')
       .filter(f => f);
@@ -306,10 +300,9 @@ class OverleafGitClient {
   // List all synced text files (tex + bib + style files)
   async listAllTextFiles() {
     await this.cloneOrPull();
-    const patterns = this._textPatterns.map(p => `"${p}"`).join(' ');
-    const { stdout } = await exec(
-      `cd "${this.repoPath}" && git ls-files -- ${this._textPatterns.join(' ')}`
-    );
+    // Passed as arguments rather than through a shell: a shell would expand
+    // the globs itself and drop every file that lives in a subfolder.
+    const stdout = await this._git(['ls-files', '--', ...this._textPatterns]);
     return stdout
       .split('\n')
       .filter(f => f);
@@ -510,8 +503,8 @@ class OverleafGitClient {
   async getDiffStat() {
     await this._ensureRepo();
     try {
-      const { stdout: staged } = await exec(`cd "${this.repoPath}" && git diff --stat`);
-      const { stdout: untracked } = await exec(`cd "${this.repoPath}" && git status --porcelain`);
+      const staged = await this._git(['diff', '--stat']);
+      const untracked = await this._git(['status', '--porcelain']);
       return { staged: staged.trim(), untracked: untracked.trim() };
     } catch {
       return { staged: '', untracked: '' };
@@ -523,7 +516,7 @@ class OverleafGitClient {
 const server = new Server(
   {
     name: 'overleaf-mcp-server',
-    version: '1.1.0',
+    version: '1.2.0',
   },
   {
     capabilities: {
@@ -793,7 +786,10 @@ async function handleToolCall(request) {
 
       case 'list_files': {
         const client = getProject(args.projectName);
-        const files = await client.listFiles(args.extension || '.tex');
+        // No extension: every synced text file, as the tool description says
+        const files = args.extension
+          ? await client.listFiles(args.extension)
+          : await client.listAllTextFiles();
         return {
           content: [
             {
@@ -937,7 +933,7 @@ async function handleToolCall(request) {
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error('Overleaf MCP server v1.1.0 running on stdio');
+  console.error('Overleaf MCP server v1.2.0 running on stdio');
 }
 
 main().catch((error) => {
